@@ -1,0 +1,25 @@
+# Środowiska wirtualne Pythona i pamięć podręczna
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Konfiguracja środowiskowa i poświadczenia SSH / JWT (OWASP A02:2025)
+.env
+backend/.env
+*.pem
+*.ppk
+id_rsa*
+id_ed25519*
+
+# Lokalna baza danych SQLite oraz pliki dowodowe Apache Parquet
+*.db
+*.sqlite3
+backend/storage/*.parquet
+
+# Pliki systemowe i edytorów
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

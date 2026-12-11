@@ -1,0 +1,397 @@
+/* =================================================================== */
+/* siem.css — Surowa siatka układu widoków, kart i tabel miniSIEM      */
+/* Arkusz pobiera paletę kolorów i zaokrąglenia ze zmiennych CSS       */
+/* zdefiniowanych przez zespół w pliku style.css (:root i body.dark).  */
+/* =================================================================== */
+
+:root {
+  --siem-bg: var(--bg, var(--bg-color, #ffffff));
+  --siem-surface: var(--card-bg, var(--surface-color, #ffffff));
+  --siem-text: var(--text, var(--text-color, #111111));
+  --siem-muted: var(--muted, var(--muted-color, #555555));
+  --siem-accent: var(--primary, var(--accent-color, #111111));
+  --siem-border: var(--border, var(--border-color, #888888));
+  --siem-radius: var(--radius, var(--border-radius, 0px));
+  --siem-font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+  --siem-critical: var(--critical-color, #b91c1c);
+  --siem-warning: var(--warning-color, #b45309);
+  --siem-ok: var(--ok-color, #15803d);
+  --siem-info: var(--info-color, #333333);
+}
+
+body.dark {
+  --siem-bg: var(--bg, var(--bg-color, #121212));
+  --siem-surface: var(--card-bg, var(--surface-color, #1e1e1e));
+  --siem-text: var(--text, var(--text-color, #f0f0f0));
+  --siem-muted: var(--muted, var(--muted-color, #aaaaaa));
+  --siem-accent: var(--primary, var(--accent-color, #e0e0e0));
+  --siem-border: var(--border, var(--border-color, #555555));
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Zakładki widoków w nawigacji <nav> */
+.siem-nav-tabs {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.nav-tab {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--siem-border);
+  border-radius: var(--siem-radius);
+  background: transparent;
+  color: var(--siem-text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.nav-tab.active {
+  background: var(--siem-accent);
+  border-color: var(--siem-accent);
+  color: var(--siem-surface);
+  font-weight: 600;
+}
+
+/* Główny kontener widoków */
+.siem-view {
+  max-width: 1240px;
+  margin: 1.25rem auto;
+  padding: 0 1rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.siem-guest-notice {
+  max-width: 640px;
+  margin: 3rem auto;
+  text-align: center;
+}
+
+.siem-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.siem-section-header h1 {
+  margin: 0;
+  font-size: clamp(1.3rem, 2.2vw, 1.75rem);
+}
+
+.siem-subsection h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+/* Karty i banery komunikatów */
+.siem-card {
+  background: var(--siem-surface);
+  color: var(--siem-text);
+  border: 1px solid var(--siem-border);
+  border-radius: var(--siem-radius);
+  padding: 1.1rem 1.25rem;
+}
+
+.siem-status-banner {
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--siem-radius);
+  border: 1px solid var(--siem-border);
+  background: var(--siem-surface);
+  font-size: 0.9rem;
+}
+
+.siem-status-banner.error {
+  border-color: var(--siem-critical);
+  color: var(--siem-critical);
+}
+
+.siem-status-banner.success {
+  border-color: var(--siem-ok);
+  color: var(--siem-ok);
+}
+
+/* Siatka podsumowania liczbowego */
+.siem-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.siem-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.siem-kpi-label {
+  font-size: 0.85rem;
+  color: var(--siem-muted);
+}
+
+.siem-kpi-value {
+  font-size: 1.75rem;
+  font-family: var(--siem-font-mono);
+}
+
+.siem-text-critical {
+  color: var(--siem-critical);
+}
+
+.siem-muted {
+  color: var(--siem-muted);
+  font-size: 0.88rem;
+}
+
+/* Siatka kart monitorowanych maszyn */
+.siem-hosts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.siem-host-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.siem-host-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.siem-host-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.siem-host-meta {
+  font-family: var(--siem-font-mono);
+  font-size: 0.82rem;
+  color: var(--siem-muted);
+}
+
+.siem-telemetry-box {
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--siem-border);
+  border-radius: var(--siem-radius);
+  font-family: var(--siem-font-mono);
+  font-size: 0.82rem;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.35rem 0.75rem;
+}
+
+.siem-host-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Przyciski, formularze i paski narzędzi */
+.siem-btn {
+  padding: 0.42rem 0.8rem;
+  border: 1px solid var(--siem-border);
+  border-radius: var(--siem-radius);
+  background: var(--siem-surface);
+  color: var(--siem-text);
+  font-family: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.siem-btn:hover {
+  border-color: var(--siem-accent);
+}
+
+.siem-btn-primary {
+  background: var(--siem-accent);
+  border-color: var(--siem-accent);
+  color: var(--siem-surface);
+  font-weight: 600;
+}
+
+.siem-btn-danger {
+  background: var(--siem-critical);
+  border-color: var(--siem-critical);
+  color: #ffffff;
+}
+
+.siem-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.siem-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+}
+
+.siem-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.siem-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.siem-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.siem-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.siem-field label {
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.siem-field input,
+.siem-field select,
+.siem-filters select {
+  padding: 0.42rem 0.6rem;
+  border: 1px solid var(--siem-border);
+  border-radius: var(--siem-radius);
+  background: var(--siem-bg);
+  color: var(--siem-text);
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+
+.siem-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+}
+
+/* Tabele i znaczniki poziomów */
+.siem-table-wrap {
+  overflow-x: auto;
+}
+
+.siem-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.siem-table th,
+.siem-table td {
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  border-bottom: 1px solid var(--siem-border);
+  vertical-align: middle;
+}
+
+.siem-table th {
+  color: var(--siem-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.siem-mono {
+  font-family: var(--siem-font-mono);
+}
+
+.siem-badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: var(--siem-font-mono);
+  border: 1px solid currentColor;
+}
+
+.badge-critical,
+.badge-banned,
+.badge-offline {
+  color: var(--siem-critical);
+}
+
+.badge-warning,
+.badge-unknown {
+  color: var(--siem-warning);
+}
+
+.badge-ok,
+.badge-trusted {
+  color: var(--siem-ok);
+}
+
+.badge-info {
+  color: var(--siem-info);
+}
+
+/* Okna modalne HTML5 <dialog> */
+.siem-dialog {
+  width: min(92vw, 620px);
+  border: 1px solid var(--siem-border);
+  border-radius: var(--siem-radius);
+  background: var(--siem-surface);
+  color: var(--siem-text);
+  padding: 1.2rem;
+}
+
+.siem-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.siem-dialog-header h3 {
+  margin: 0;
+}
+
+.siem-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.siem-raw-pre {
+  background: var(--siem-bg);
+  border: 1px solid var(--siem-border);
+  border-radius: var(--siem-radius);
+  padding: 0.85rem;
+  font-family: var(--siem-font-mono);
+  font-size: 0.82rem;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 360px;
+}

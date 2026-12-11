@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>miniSIEM — System monitorowania zdarzeń bezpieczeństwa</title>
+
+  <!-- TODO (Etap 1 — OWASP A02/A05:2025): Wstaw tutaj meta-tag Content-Security-Policy (script-src 'self') zgodnie ze specyfikacją -->
+
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="auth.css" />
+  <link rel="stylesheet" href="siem.css" />
+
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <!-- Pasek nawigacji (kontrakt DOM zgodny z auth.js oraz app.js) -->
+  <header class="site-header">
+    <nav class="site-nav" aria-label="Główna nawigacja aplikacji">
+      <div class="site-brand">
+        <strong>miniSIEM</strong>
+        <span class="siem-muted">Panel monitoringu bezpieczeństwa</span>
+      </div>
+
+      <div id="siemNavTabs" class="siem-nav-tabs hidden">
+        <button id="navDashboard" type="button" class="nav-tab active">Monitoring</button>
+        <button id="navConfig" type="button" class="nav-tab">Konfiguracja</button>
+      </div>
+
+      <div class="site-controls">
+        <button id="themeToggle" type="button" class="siem-btn" aria-label="Przełącz motyw jasny/ciemny">
+          Motyw
+        </button>
+
+        <div id="userSession" class="user-session">
+          <button id="loginBtn" type="button">Zaloguj</button>
+          <div id="userInfo" class="user-info hidden">
+            <span>Operator: <strong id="loggedUsername">--</strong></span>
+            <button id="logoutBtn" type="button">Wyloguj</button>
+          </div>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Ekran informacyjny przed zalogowaniem -->
+    <section id="guestNotice" class="siem-card siem-guest-notice">
+      <h2>System monitorowania zdarzeń bezpieczeństwa miniSIEM</h2>
+      <p>
+        Dostęp do panelu monitorowanych maszyn, potoku analizy logów oraz rejestru
+        adresów IP wymaga aktywnej sesji użytkownika.
+      </p>
+      <button id="guestLoginBtn" type="button" class="siem-btn siem-btn-primary">
+        Przejdź do logowania
+      </button>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- WIDOK 1: PANEL MONITORINGU (#viewDashboard)                         -->
+    <!-- =================================================================== -->
+    <section id="viewDashboard" class="siem-view hidden" aria-labelledby="dashboardHeading">
+      <header class="siem-section-header">
+        <h1 id="dashboardHeading">Panel monitoringu i alertów</h1>
+        <button id="refreshHostsBtn" type="button" class="siem-btn">Odśwież dane</button>
+      </header>
+
+      <div id="dashboardStatus" class="siem-status-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Kafelki podsumowania liczbowego -->
+      <div class="siem-kpi-grid">
+        <article class="siem-card siem-kpi-card">
+          <span class="siem-kpi-label">Monitorowane maszyny</span>
+          <strong id="kpiHostsCount" class="siem-kpi-value">0</strong>
+        </article>
+        <article class="siem-card siem-kpi-card">
+          <span class="siem-kpi-label">Wszystkie alerty</span>
+          <strong id="kpiAlertsTotal" class="siem-kpi-value">0</strong>
+        </article>
+        <article class="siem-card siem-kpi-card">
+          <span class="siem-kpi-label">Alerty krytyczne (CRITICAL)</span>
+          <strong id="kpiCriticalCount" class="siem-kpi-value siem-text-critical">0</strong>
+        </article>
+      </div>
+
+      <!-- Karty monitorowanych maszyn (LOCAL i SSH) -->
+      <section class="siem-subsection" aria-labelledby="hostsSectionHeading">
+        <h2 id="hostsSectionHeading">Stan monitorowanych maszyn</h2>
+        <div id="hostsContainer" class="siem-hosts-grid"></div>
+      </section>
+
+      <!-- Tabela wykrytych alertów z filtrami -->
+      <section class="siem-subsection siem-card" aria-labelledby="alertsSectionHeading">
+        <div class="siem-toolbar">
+          <h2 id="alertsSectionHeading">Wykryte alerty bezpieczeństwa</h2>
+          <div class="siem-filters">
+            <label for="filterSeverity">Poziom:</label>
+            <select id="filterSeverity">
+              <option value="">Wszystkie</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="WARNING">WARNING</option>
+              <option value="INFO">INFO</option>
+            </select>
+
+            <label for="filterHost">Maszyna:</label>
+            <select id="filterHost">
+              <option value="">Wszystkie maszyny</option>
+            </select>
+
+            <button id="refreshAlertsBtn" type="button" class="siem-btn">Filtruj</button>
+          </div>
+        </div>
+
+        <div class="siem-table-wrap">
+          <table id="alertsTable" class="siem-table">
+            <thead>
+              <tr>
+                <th>Czas (UTC)</th>
+                <th>Maszyna</th>
+                <th>Poziom</th>
+                <th>Typ zdarzenia</th>
+                <th>Źródłowe IP</th>
+                <th>Użytkownik</th>
+                <th>Opis</th>
+                <th>Szczegóły</th>
+              </tr>
+            </thead>
+            <tbody id="alertsBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- WIDOK 2: KONFIGURACJA (#viewConfig)                                 -->
+    <!-- =================================================================== -->
+    <section id="viewConfig" class="siem-view hidden" aria-labelledby="configHeading">
+      <header class="siem-section-header">
+        <h1 id="configHeading">Konfiguracja maszyn i rejestru adresów IP</h1>
+      </header>
+
+      <div id="configStatus" class="siem-status-banner hidden" role="status" aria-live="polite"></div>
+
+      <div class="siem-config-grid">
+        <!-- Panel A: Zarządzanie maszynami (hosts) -->
+        <section class="siem-card" aria-labelledby="hostsAdminHeading">
+          <h2 id="hostsAdminHeading">Rejestr monitorowanych maszyn</h2>
+
+          <form id="hostForm" class="siem-form">
+            <div class="siem-form-row">
+              <div class="siem-field">
+                <label for="hostHostname">Nazwa hosta:</label>
+                <input id="hostHostname" name="hostname" type="text" required minlength="2" maxlength="100" placeholder="np. ubuntu-vm-01" />
+              </div>
+              <div class="siem-field">
+                <label for="hostIp">Adres IP:</label>
+                <input id="hostIp" name="ip_address" type="text" required placeholder="np. 127.0.0.1 lub 192.168.56.10" />
+              </div>
+            </div>
+
+            <div class="siem-form-row">
+              <div class="siem-field">
+                <label for="hostOsType">System operacyjny:</label>
+                <select id="hostOsType" name="os_type">
+                  <option value="WINDOWS">WINDOWS</option>
+                  <option value="LINUX">LINUX</option>
+                  <option value="MACOS">MACOS</option>
+                </select>
+              </div>
+              <div class="siem-field">
+                <label for="hostConnMode">Tryb połączenia:</label>
+                <select id="hostConnMode" name="connection_mode">
+                  <option value="LOCAL">LOCAL (psutil + subprocess)</option>
+                  <option value="SSH">SSH (paramiko)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="siem-form-row">
+              <div class="siem-field">
+                <label for="hostSshUser">Użytkownik SSH (opcjonalnie):</label>
+                <input id="hostSshUser" name="ssh_user" type="text" maxlength="64" placeholder="np. vagrant" />
+              </div>
+              <div class="siem-field">
+                <label for="hostSshPort">Port SSH:</label>
+                <input id="hostSshPort" name="ssh_port" type="number" min="1" max="65535" value="22" required />
+              </div>
+            </div>
+
+            <button type="submit" class="siem-btn siem-btn-primary">Dodaj maszynę</button>
+          </form>
+
+          <div class="siem-table-wrap">
+            <table id="hostsTableAdmin" class="siem-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Nazwa</th>
+                  <th>Adres IP</th>
+                  <th>System</th>
+                  <th>Tryb</th>
+                  <th>Akcje</th>
+                </tr>
+              </thead>
+              <tbody id="hostsListAdmin"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Panel B: Rejestr reputacji adresów IP (ip_registry) -->
+        <section class="siem-card" aria-labelledby="iocAdminHeading">
+          <h2 id="iocAdminHeading">Rejestr reputacji adresów IP</h2>
+
+          <form id="iocForm" class="siem-form">
+            <div class="siem-form-row">
+              <div class="siem-field">
+                <label for="iocIp">Adres IP:</label>
+                <input id="iocIp" name="ip_address" type="text" required placeholder="np. 10.0.2.2" />
+              </div>
+              <div class="siem-field">
+                <label for="iocStatus">Status reputacji:</label>
+                <select id="iocStatus" name="status">
+                  <option value="BANNED">BANNED (zablokowany)</option>
+                  <option value="TRUSTED">TRUSTED (zaufany)</option>
+                  <option value="UNKNOWN">UNKNOWN (nieznany)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="siem-field">
+              <label for="iocNotes">Notatka analityczna:</label>
+              <input id="iocNotes" name="notes" type="text" maxlength="255" placeholder="np. Zewnętrzny skaner lub adres administratora" />
+            </div>
+
+            <button type="submit" class="siem-btn siem-btn-primary">Dodaj wpis IP</button>
+          </form>
+
+          <div class="siem-table-wrap">
+            <table id="iocTableAdmin" class="siem-table">
+              <thead>
+                <tr>
+                  <th>Adres IP</th>
+                  <th>Status</th>
+                  <th>Notatka</th>
+                  <th>Ostatnia zmiana</th>
+                  <th>Akcje</th>
+                </tr>
+              </thead>
+              <tbody id="iocListAdmin"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- NATYWNE OKNA DIALOGOWE HTML5 (<dialog>)                             -->
+    <!-- =================================================================== -->
+
+    <!-- Podgląd pełnego surowego wpisu logu (raw_log) -->
+    <dialog id="rawLogDialog" class="siem-dialog">
+      <div class="siem-dialog-header">
+        <h3 id="rawLogTitle">Szczegóły zarejestrowanego zdarzenia</h3>
+        <button id="closeRawLogBtn" type="button" class="siem-btn">Zamknij</button>
+      </div>
+      <p id="rawLogMeta" class="siem-muted"></p>
+      <pre id="rawLogContent" class="siem-raw-pre"></pre>
+    </dialog>
+
+    <!-- Edycja parametrów maszyny -->
+    <dialog id="hostEditDialog" class="siem-dialog">
+      <div class="siem-dialog-header">
+        <h3>Edycja maszyny</h3>
+      </div>
+      <form id="hostEditForm" class="siem-form">
+        <input id="editHostId" type="hidden" />
+        <div class="siem-field">
+          <label for="editHostHostname">Nazwa hosta:</label>
+          <input id="editHostHostname" type="text" required minlength="2" maxlength="100" />
+        </div>
+        <div class="siem-field">
+          <label for="editHostIp">Adres IP:</label>
+          <input id="editHostIp" type="text" required />
+        </div>
+        <div class="siem-form-row">
+          <div class="siem-field">
+            <label for="editHostOsType">System:</label>
+            <select id="editHostOsType">
+              <option value="WINDOWS">WINDOWS</option>
+              <option value="LINUX">LINUX</option>
+              <option value="MACOS">MACOS</option>
+            </select>
+          </div>
+          <div class="siem-field">
+            <label for="editHostConnMode">Tryb:</label>
+            <select id="editHostConnMode">
+              <option value="LOCAL">LOCAL</option>
+              <option value="SSH">SSH</option>
+            </select>
+          </div>
+        </div>
+        <div class="siem-form-row">
+          <div class="siem-field">
+            <label for="editHostSshUser">Użytkownik SSH:</label>
+            <input id="editHostSshUser" type="text" maxlength="64" />
+          </div>
+          <div class="siem-field">
+            <label for="editHostSshPort">Port SSH:</label>
+            <input id="editHostSshPort" type="number" min="1" max="65535" required />
+          </div>
+        </div>
+        <label class="siem-checkbox-label">
+          <input id="editHostActive" type="checkbox" checked />
+          Maszyna aktywna
+        </label>
+        <div class="siem-dialog-actions">
+          <button type="submit" class="siem-btn siem-btn-primary">Zapisz zmiany</button>
+          <button id="cancelHostEditBtn" type="button" class="siem-btn">Anuluj</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Nieblokujące potwierdzenie usunięcia rekordu -->
+    <dialog id="confirmDeleteDialog" class="siem-dialog">
+      <h3>Potwierdzenie usunięcia</h3>
+      <p id="confirmDeleteText"></p>
+      <div class="siem-dialog-actions">
+        <button id="confirmDeleteYesBtn" type="button" class="siem-btn siem-btn-danger">Usuń</button>
+        <button id="confirmDeleteNoBtn" type="button" class="siem-btn">Anuluj</button>
+      </div>
+    </dialog>
+  </main>
+
+  <footer class="site-footer">
+    <p>Projekt końcowy miniSIEM • Programowanie Skryptowe (Cyberbezpieczeństwo)</p>
+  </footer>
+</body>
+</html>

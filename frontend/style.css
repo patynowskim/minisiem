@@ -1,0 +1,60 @@
+/* =================================================================== */
+/* style.css — Surowy szkielet bazowy (Wireframe)                      */
+/*                                                                     */
+/* TODO (Etap 5 — Autorska warstwa wizualna):                          */
+/* Zastąp ten surowy czarno-biały szkielet własną warstwą wizualną     */
+/* (możesz zaadaptować swój arkusz `style.css` z Laboratoriów 01–02):  */
+/* 1. Zdefiniuj zmienne kolorystyczne w `:root` oraz pełny motyw       */
+/*    ciemny w selektorze `body.dark` (`--bg`, `--card-bg`, `--text`,  */
+/*    `--muted`, `--primary`, `--border`, `--radius`).                 */
+/* 2. Dopracuj typografię, nagłówek `.site-header`, karty, formularze  */
+/*    (stany `:focus-visible`), przyciski oraz stopkę `.site-footer`.  */
+/* =================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #ffffff;
+  color: #111111;
+  font-family: system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+}
+
+.site-header {
+  border-bottom: 1px solid #888888;
+  padding: 0.75rem 1rem;
+}
+
+.site-nav {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.site-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.site-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.site-footer {
+  border-top: 1px solid #888888;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.85rem;
+}
