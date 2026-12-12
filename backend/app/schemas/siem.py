@@ -69,10 +69,69 @@ class HostResponse(BaseModel):
 
 
 # =====================================================================
-# 2. TODO (Etap 1): Schematy Rejestru IP — IOCCreate, IOCUpdate, IOCResponse
+# 2. Schematy Rejestru IP — IOCCreate, IOCUpdate, IOCResponse
 # =====================================================================
+
+class IOCCreate(BaseModel):
+    ip_address: str
+    status: Literal["TRUSTED", "BANNED", "UNKNOWN"] = "UNKNOWN"
+    notes: str | None = Field(default=None, max_length=255)
+
+    @field_validator("ip_address")
+    @classmethod
+    def validate_ip_address(cls, value: str) -> str:
+        """Waliduje i normalizuje adres IPv4/IPv6 (ValueError -> HTTP 422 w FastAPI)."""
+        return str(ipaddress.ip_address(value.strip()))
+
+
+class IOCUpdate(BaseModel):
+    status: Literal["TRUSTED", "BANNED", "UNKNOWN"] | None = None
+    notes: str | None = Field(default=None, max_length=255)
+
+
+class IOCResponse(BaseModel):
+    id: int
+    ip_address: str
+    status: str
+    notes: str | None
+    last_seen: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 # =====================================================================
-# 3. TODO (Etap 1): Schematy TelemetryResponse, LogFetchResponse, AlertResponse
+# 3. Schematy TelemetryResponse, LogFetchResponse, AlertResponse
 # =====================================================================
+
+class TelemetryResponse(BaseModel):
+    host_id: int
+    hostname: str
+    os_type: str
+    connection_mode: str
+    cpu_percent: float
+    ram_percent: float
+    disk_percent: float
+    uptime: str
+    status: Literal["OK", "WARNING", "OFFLINE"]
+    checked_at: datetime
+
+
+class LogFetchResponse(BaseModel):
+    host_id: int
+    fetched_records: int
+    archive_file: str | None
+    alerts_created: int
+
+
+class AlertResponse(BaseModel):
+    id: int
+    host_id: int
+    timestamp: datetime
+    alert_type: str
+    source_ip: str
+    target_user: str
+    severity: str
+    message: str
+    raw_log: str
+
+    model_config = ConfigDict(from_attributes=True)
