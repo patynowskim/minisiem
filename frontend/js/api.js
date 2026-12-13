@@ -204,23 +204,43 @@ export const hostsApi = {
  */
 export const iocsApi = {
   async getAll() {
-    // TODO (Etap 1): Wyślij żądanie GET /iocs przez `request("/iocs")` i zwróć tablicę JSON.
-    return [];
+    const res = await request("/iocs");
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się pobrać rejestru adresów IP."));
+    }
+    return await res.json();
   },
 
   async create(iocData) {
-    // TODO (Etap 1): Wyślij żądanie POST /iocs z ciałem JSON i obsłuż błędy przez extractErrorMessage.
-    throw new Error("TODO (Etap 1): Uzupełnij metodę iocsApi.create() w pliku js/api.js.");
+    const res = await request("/iocs", {
+      method: "POST",
+      body: JSON.stringify(iocData),
+    });
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się dodać adresu IP do rejestru."));
+    }
+    return await res.json();
   },
 
   async update(iocId, iocData) {
-    // TODO (Etap 1): Wyślij żądanie PUT /iocs/{iocId} z ciałem JSON i obsłuż odpowiedź.
-    throw new Error("TODO (Etap 1): Uzupełnij metodę iocsApi.update() w pliku js/api.js.");
+    const res = await request("/iocs/" + encodeURIComponent(iocId), {
+      method: "PUT",
+      body: JSON.stringify(iocData),
+    });
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się zaktualizować wpisu IP."));
+    }
+    return await res.json();
   },
 
   async remove(iocId) {
-    // TODO (Etap 1): Wyślij żądanie DELETE /iocs/{iocId} i obsłuż błędy.
-    throw new Error("TODO (Etap 1): Uzupełnij metodę iocsApi.remove() w pliku js/api.js.");
+    const res = await request("/iocs/" + encodeURIComponent(iocId), {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się usunąć wpisu IP."));
+    }
+    return true;
   },
 };
 
