@@ -249,8 +249,11 @@ export const iocsApi = {
  */
 export const logsApi = {
   async getTelemetry(hostId) {
-    // TODO (Etap 2): Wyślij GET /hosts/{hostId}/telemetry i zwróć obiekt JSON metryk.
-    throw new Error("TODO (Etap 2): Uzupełnij metodę logsApi.getTelemetry() w pliku js/api.js.");
+    const res = await request("/hosts/" + encodeURIComponent(hostId) + "/telemetry");
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się pobrać telemetrii maszyny."));
+    }
+    return await res.json();
   },
 
   async fetchHostLogs(hostId) {

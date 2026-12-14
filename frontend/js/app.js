@@ -392,10 +392,36 @@ async function handleFetchTelemetry(host, telemetryBox) {
   showDashboardStatus("");
   try {
     const data = await logsApi.getTelemetry(host.id);
-    // TODO (Etap 2): Wyczyść `telemetryBox` (`clearContainer`) i wstaw przez `createEl`
-    // odczytane wartości `cpu_percent`, `ram_percent`, `disk_percent`, `uptime` oraz odznakę `status` (`OK` / `WARNING`).
+    const badgeClass =
+      data.status === "OK"
+        ? "badge-ok"
+        : data.status === "WARNING"
+          ? "badge-warning"
+          : "badge-offline";
+
+    clearContainer(telemetryBox);
+    telemetryBox.appendChild(createEl("span", { text: `CPU: ${data.cpu_percent}%` }));
+    telemetryBox.appendChild(createEl("span", { text: `RAM: ${data.ram_percent}%` }));
+    telemetryBox.appendChild(createEl("span", { text: `Dysk: ${data.disk_percent}%` }));
+    telemetryBox.appendChild(createEl("span", { text: `Uptime: ${data.uptime}` }));
+    telemetryBox.appendChild(
+      createEl("span", {
+        children: [
+          document.createTextNode("Status: "),
+          createEl("span", { className: ["siem-badge", badgeClass], text: data.status }),
+        ],
+      })
+    );
   } catch (err) {
-    // Opcjonalnie możesz tu oznaczyć w `telemetryBox` status `OFFLINE` (`badge-offline`).
+    clearContainer(telemetryBox);
+    telemetryBox.appendChild(
+      createEl("span", {
+        children: [
+          document.createTextNode("Status: "),
+          createEl("span", { className: ["siem-badge", "badge-offline"], text: "OFFLINE" }),
+        ],
+      })
+    );
     showDashboardStatus(`Telemetria [${host.hostname}]: ${err.message}`, "error");
   }
 }
