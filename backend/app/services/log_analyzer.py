@@ -4,6 +4,7 @@ Serwis archiwizacji dowodowej Apache Parquet oraz wielowarstwowej korelacji SOC 
 Szczegółowe wymagania bezpieczeństwa i reguły detekcji incydentów znajdują się w dokumencie
 `miniSIEM_specyfikacja.md` (Sekcja 3.3, Etap 3 oraz Etap 4).
 """
+from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 from sqlalchemy.orm import Session
@@ -33,33 +34,49 @@ class LogAnalyzer:
     @staticmethod
     def resolve_safe_storage_path(filename: str) -> Path:
         """
-        TODO (Etap 3 — Ochrona przed Path Traversal, OWASP A01:2025):
-        Wyznacza kanoniczną ścieżkę pliku wewnątrz `STORAGE_DIR` (`resolve()`) i weryfikuje
-        za pomocą `is_relative_to(STORAGE_DIR)`, że ścieżka nie wychodzi poza katalog archiwum.
-        W przypadku pustej lub niedozwolonej nazwy zgłasza `ValueError`.
+        Wyznacza kanoniczną ścieżkę pliku wewnątrz `STORAGE_DIR` i weryfikuje
+        ochronę przed Path Traversal (OWASP A01:2025).
         """
-        _ = (filename, STORAGE_DIR)
-        raise NotImplementedError("TODO (Etap 3): Zaimplementuj LogAnalyzer.resolve_safe_storage_path.")
+        if not filename or not filename.strip():
+            raise ValueError("Nazwa pliku archiwum nie może być pusta.")
+        clean_name = filename.strip()
+        if Path(clean_name).name != clean_name:
+            raise ValueError(f"Niedozwolona ścieżka pliku archiwum: {filename}")
+        base_dir = STORAGE_DIR.resolve()
+        candidate = (base_dir / clean_name).resolve()
+        if not candidate.is_relative_to(base_dir) or candidate == base_dir:
+            raise ValueError(f"Próba wyjścia poza katalog STORAGE_DIR: {filename}")
+        return candidate
 
     @staticmethod
     def save_logs_to_parquet(records: list[dict], host_id: int) -> tuple[str, int]:
         """
-        TODO (Etap 3):
         Zapisuje niepustą listę znormalizowanych zdarzeń do skompresowanego pliku `.parquet`
-        w `STORAGE_DIR` o schemacie `EXPECTED_COLUMNS`. Zwraca `(filename, record_count)`
-        lub `("", 0)` dla pustej paczki.
+        w `STORAGE_DIR` o schemacie `EXPECTED_COLUMNS`. Zwraca `(filename, record_count)`.
         """
-        _ = (records, host_id)
-        return "", 0
+        if not records:
+            return "", 0
+
+        df = pd.DataFrame(records)[EXPECTED_COLUMNS].copy()
+        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+        for col in ("source_ip", "alert_type", "target_user", "message", "raw_log"):
+            df[col] = df[col].astype(str)
+
+        ts_label = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+        filename = f"logs_host{host_id}_{ts_label}.parquet"
+        target_path = LogAnalyzer.resolve_safe_storage_path(filename)
+        df.to_parquet(target_path, engine="pyarrow", compression="snappy", index=False)
+        return filename, len(df)
 
     @staticmethod
     def load_logs_from_parquet(filename: str) -> pd.DataFrame:
         """
-        TODO (Etap 3):
         Weryfikuje ścieżkę przez `resolve_safe_storage_path` i wczytuje plik `.parquet` do `pd.DataFrame`.
         """
-        _ = filename
-        return pd.DataFrame(columns=EXPECTED_COLUMNS)
+        target_path = LogAnalyzer.resolve_safe_storage_path(filename)
+        if not target_path.exists():
+            raise FileNotFoundError(f"Brak pliku archiwum Parquet: {filename}")
+        return pd.read_parquet(target_path, engine="pyarrow")
 
     @staticmethod
     def analyze_parquet(db: Session, host_id: int, filename: str) -> list:
