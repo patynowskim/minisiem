@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.dependencies import get_current_user, get_db
-from app.models.siem import Host, IPRegistry
+from app.models.siem import Alert, Host, IPRegistry, LogArchive, LogSource
 from app.models.user import User
 from app.schemas.siem import (
     AlertResponse,
@@ -21,8 +21,10 @@ from app.schemas.siem import (
     IOCCreate,
     IOCResponse,
     IOCUpdate,
+    LogFetchResponse,
     TelemetryResponse,
 )
+from app.services.log_analyzer import LogAnalyzer
 from app.services.log_collector import LogCollector
 
 router = APIRouter(prefix="/api")
@@ -330,6 +332,7 @@ def get_host_telemetry(
 
 @router.post(
     "/hosts/{host_id}/logs",
+    response_model=LogFetchResponse,
     status_code=status.HTTP_200_OK,
     tags=["Telemetry, Logs & Alerts"],
     summary="Uruchomienie przyrostowego pobrania logów, archiwizacji Parquet i korelacji pandas",
@@ -338,25 +341,54 @@ def collect_and_analyze_logs(
     host_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-):
-    """
-    TODO (Etap 3 i Etap 4 — Orkiestracja 6-etapowego potoku ETL i korelacji SOC):
-    Po dodaniu schematu podepnij `response_model=LogFetchResponse` i zrealizuj kolejno:
-      - Krok 1 (Etap 3): pobierz `Host` (404 jeśli brak) oraz odczytaj lub utwórz rekord `LogSource` (znacznik ostatniego odczytu `last_fetch`).
-      - Krok 2 (Etap 3): wywołaj `LogCollector.collect_host_logs(host, last_fetch, ssh_client)`
-                         (błędy SSH przechwytuj w `try ... except` -> HTTP 502/503).
-      - Krok 3 (Etap 3): jeśli pobrano >= 1 rekord, najpierw zapisz archiwum przez
-                         `LogAnalyzer.save_logs_to_parquet(records, host.id)`, dodaj wpis `LogArchive`
-                         i zaktualizuj `LogSource.last_fetch` na bieżący czas UTC.
-      - Kroki 4–5 (Etap 4): wywołaj `LogAnalyzer.analyze_parquet(db, host.id, filename)`
-                            (filtracja, reputacja `IPRegistry` oraz reguły korelacji SOC w `pandas`).
-      - Krok 6 (Etap 4): zapisz wygenerowane obiekty `Alert` w bazie (`db.commit()`) i zwróć
-                         `LogFetchResponse(host_id=..., fetched_records=..., archive_file=..., alerts_created=...)`.
-    """
-    _ = (host_id, db, current_user)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Potok pobierania i analizy logów oczekuje na implementację w Etapie 3 i 4 (routers/siem.py).",
+) -> LogFetchResponse:
+    """Orkiestruje 6-etapowy potok ETL: pobranie logów, archiwizację Parquet i korelację SOC."""
+    _ = current_user
+    host = db.get(Host, host_id)
+    if not host:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Nie znaleziono maszyny o ID={host_id}.",
+        )
+
+    log_source = db.scalars(select(LogSource).where(LogSource.host_id == host.id)).first()
+    if log_source is None:
+        log_source = LogSource(host_id=host.id, log_type="security", last_fetch=None)
+        db.add(log_source)
+        db.flush()
+
+    try:
+        records = LogCollector.collect_host_logs(host, last_fetch=log_source.last_fetch)
+    except (ConnectionError, TimeoutError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Błąd pobierania logów z maszyny {host.hostname}: {exc}",
+        ) from exc
+
+    if not records:
+        db.commit()
+        return LogFetchResponse(
+            host_id=host.id,
+            fetched_records=0,
+            archive_file=None,
+            alerts_created=0,
+        )
+
+    filename, count = LogAnalyzer.save_logs_to_parquet(records, host.id)
+    db.add(LogArchive(host_id=host.id, filename=filename, record_count=count))
+    log_source.last_fetch = datetime.now(timezone.utc)
+    db.commit()
+
+    alerts = LogAnalyzer.analyze_parquet(db, host.id, filename)
+    if alerts:
+        db.add_all(alerts)
+    db.commit()
+
+    return LogFetchResponse(
+        host_id=host.id,
+        fetched_records=count,
+        archive_file=filename,
+        alerts_created=len(alerts),
     )
 
 
@@ -372,11 +404,13 @@ def list_alerts(
     host_id: int | None = Query(default=None, description="Filtr identyfikatora maszyny"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-):
-    """
-    TODO (Etap 4):
-    Zwróć listę alertów (`list[AlertResponse]`) posortowaną od najnowszych,
-    z uwzględnieniem opcjonalnych filtrów `severity` oraz `host_id`.
-    """
-    _ = (severity, host_id, db, current_user)
-    return []
+) -> list[Alert]:
+    """Zwraca listę alertów posortowaną malejąco według czasu wystąpienia."""
+    _ = current_user
+    stmt = select(Alert)
+    if severity:
+        stmt = stmt.where(Alert.severity == severity.strip().upper())
+    if host_id is not None:
+        stmt = stmt.where(Alert.host_id == host_id)
+    stmt = stmt.order_by(Alert.timestamp.desc(), Alert.id.desc())
+    return list(db.scalars(stmt).all())

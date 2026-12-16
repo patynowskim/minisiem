@@ -4,12 +4,14 @@ Serwis archiwizacji dowodowej Apache Parquet oraz wielowarstwowej korelacji SOC 
 Szczegółowe wymagania bezpieczeństwa i reguły detekcji incydentów znajdują się w dokumencie
 `miniSIEM_specyfikacja.md` (Sekcja 3.3, Etap 3 oraz Etap 4).
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pandas as pd
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import STORAGE_DIR
+from app.models.siem import Alert, IPRegistry
 
 EXPECTED_COLUMNS: list[str] = [
     "timestamp",
@@ -79,25 +81,126 @@ class LogAnalyzer:
         return pd.read_parquet(target_path, engine="pyarrow")
 
     @staticmethod
-    def analyze_parquet(db: Session, host_id: int, filename: str) -> list:
+    def analyze_parquet(db: Session, host_id: int, filename: str) -> list[Alert]:
         """
-        TODO (Etap 4 — Wielowarstwowa korelacja SOC w `pandas`):
-        Analizuje zapisany plik `.parquet` zgodnie z regułami Etapu 4 w `miniSIEM_specyfikacja.md`:
-        - filtrowanie `IGNORED_LOCAL_SOURCES` i korelacja reputacji IP z `IPRegistry`,
+        Analizuje zapisany plik `.parquet` zgodnie z regułami Etapu 4:
+        - filtracja `IGNORED_LOCAL_SOURCES` i korelacja reputacji IP z `IPRegistry`,
         - detekcja `BRUTE_FORCE` w ruchomym oknie czasowym (`BRUTE_FORCE_WINDOW_MINUTES`, `BRUTE_FORCE_THRESHOLD`),
         - ochrona kont uprzywilejowanych (`PRIVILEGED_USERS`, `PRIVILEGED_ATTEMPT_THRESHOLD`),
         - korelacja międzyhostowa (`CROSS_HOST_WINDOW_MINUTES`) z automatyczną blokadą IP (`BANNED`).
-        Zwraca listę obiektów ORM `Alert` gotowych do zapisu w bazie danych.
         """
-        _ = (
-            db,
-            host_id,
-            filename,
-            BRUTE_FORCE_THRESHOLD,
-            BRUTE_FORCE_WINDOW_MINUTES,
-            PRIVILEGED_USERS,
-            PRIVILEGED_ATTEMPT_THRESHOLD,
-            CROSS_HOST_WINDOW_MINUTES,
-            IGNORED_LOCAL_SOURCES,
+        df = LogAnalyzer.load_logs_from_parquet(filename)
+        if df.empty:
+            return []
+
+        df = df.copy()
+        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+        df = df.sort_values("timestamp").reset_index(drop=True)
+        df["source_ip"] = df["source_ip"].astype(str).str.strip()
+        df = df[~df["source_ip"].isin(IGNORED_LOCAL_SOURCES)].copy()
+        if df.empty:
+            return []
+
+        df = df.reset_index(drop=True)
+        window_str = f"{BRUTE_FORCE_WINDOW_MINUTES}min"
+        df["attempt"] = 1
+        df["ip_window_count"] = (
+            df.groupby("source_ip")
+            .rolling(window_str, on="timestamp")["attempt"]
+            .sum()
+            .reset_index(level=0, drop=True)
+            .sort_index()
         )
-        return []
+
+        df["target_user_lower"] = df["target_user"].astype(str).str.strip().str.lower()
+        df["is_privileged"] = df["target_user_lower"].isin(PRIVILEGED_USERS)
+        df["priv_attempt"] = df["is_privileged"].astype(int)
+        df["priv_window_count"] = (
+            df.groupby("source_ip")
+            .rolling(window_str, on="timestamp")["priv_attempt"]
+            .sum()
+            .reset_index(level=0, drop=True)
+            .sort_index()
+        )
+
+        now_utc = datetime.now(timezone.utc)
+        cross_cutoff = now_utc - timedelta(minutes=CROSS_HOST_WINDOW_MINUTES)
+        ioc_map: dict[str, IPRegistry] = {}
+        cross_host_ips: set[str] = set()
+
+        for ip in df["source_ip"].unique():
+            ioc = db.scalars(select(IPRegistry).where(IPRegistry.ip_address == ip)).first()
+            if ioc is None:
+                ioc = IPRegistry(ip_address=ip, status="UNKNOWN", last_seen=now_utc)
+                db.add(ioc)
+                db.flush()
+            else:
+                ioc.last_seen = now_utc
+
+            if ioc.status != "TRUSTED":
+                other_host_alert = db.scalars(
+                    select(Alert).where(
+                        Alert.source_ip == ip,
+                        Alert.host_id != host_id,
+                        Alert.timestamp >= cross_cutoff,
+                    )
+                ).first()
+                if other_host_alert is not None:
+                    ioc.status = "BANNED"
+                    cross_host_ips.add(ip)
+
+            ioc_map[ip] = ioc
+
+        alerts: list[Alert] = []
+        emitted_cross_host: set[str] = set()
+
+        for _, row in df.iterrows():
+            ip = str(row["source_ip"])
+            ioc = ioc_map[ip]
+            if ioc.status == "TRUSTED":
+                continue
+
+            alert_type = str(row["alert_type"])
+            severity = "CRITICAL" if ioc.status == "BANNED" else "WARNING"
+            message = str(row["message"])
+            ip_count = int(row["ip_window_count"])
+            priv_count = int(row["priv_window_count"])
+
+            if ip in cross_host_ips and ip not in emitted_cross_host:
+                alert_type = "CROSS_HOST_ATTACK"
+                severity = "CRITICAL"
+                message = (
+                    f"Korelacja międzyhostowa (Cross-Host): wykryto ataki z IP {ip} "
+                    f"na wielu maszynach w oknie {CROSS_HOST_WINDOW_MINUTES} min (status: BANNED)"
+                )
+                emitted_cross_host.add(ip)
+            elif bool(row["is_privileged"]):
+                alert_type = "PRIVILEGED_ACCOUNT_ATTACK"
+                if priv_count >= PRIVILEGED_ATTEMPT_THRESHOLD or ioc.status == "BANNED":
+                    severity = "CRITICAL"
+                    message = (
+                        f"Atak na konto uprzywilejowane ({row['target_user']}): "
+                        f"{priv_count} prób w oknie {BRUTE_FORCE_WINDOW_MINUTES} min z IP {ip}"
+                    )
+            elif ip_count >= BRUTE_FORCE_THRESHOLD:
+                alert_type = "BRUTE_FORCE"
+                severity = "CRITICAL"
+                message = (
+                    f"Wykryto atak Brute-Force: {ip_count} nieudanych prób logowania "
+                    f"w oknie {BRUTE_FORCE_WINDOW_MINUTES} min z IP {ip}"
+                )
+
+            alerts.append(
+                Alert(
+                    host_id=host_id,
+                    timestamp=row["timestamp"].to_pydatetime(),
+                    alert_type=alert_type,
+                    source_ip=ip,
+                    target_user=str(row["target_user"])[:100],
+                    severity=severity,
+                    message=message[:500],
+                    raw_log=str(row["raw_log"]),
+                )
+            )
+
+        return alerts
