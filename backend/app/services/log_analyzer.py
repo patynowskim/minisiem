@@ -104,24 +104,16 @@ class LogAnalyzer:
         df = df.reset_index(drop=True)
         window_str = f"{BRUTE_FORCE_WINDOW_MINUTES}min"
         df["attempt"] = 1
-        df["ip_window_count"] = (
-            df.groupby("source_ip")
-            .rolling(window_str, on="timestamp")["attempt"]
-            .sum()
-            .reset_index(level=0, drop=True)
-            .sort_index()
-        )
-
         df["target_user_lower"] = df["target_user"].astype(str).str.strip().str.lower()
         df["is_privileged"] = df["target_user_lower"].isin(PRIVILEGED_USERS)
         df["priv_attempt"] = df["is_privileged"].astype(int)
-        df["priv_window_count"] = (
-            df.groupby("source_ip")
-            .rolling(window_str, on="timestamp")["priv_attempt"]
-            .sum()
-            .reset_index(level=0, drop=True)
-            .sort_index()
-        )
+        df["ip_window_count"] = 1
+        df["priv_window_count"] = df["priv_attempt"]
+
+        for _, grp in df.groupby("source_ip", sort=False):
+            rolled = grp.rolling(window_str, on="timestamp")[["attempt", "priv_attempt"]].sum()
+            df.loc[grp.index, "ip_window_count"] = rolled["attempt"].to_numpy()
+            df.loc[grp.index, "priv_window_count"] = rolled["priv_attempt"].to_numpy()
 
         now_utc = datetime.now(timezone.utc)
         cross_cutoff = now_utc - timedelta(minutes=CROSS_HOST_WINDOW_MINUTES)
