@@ -257,13 +257,28 @@ export const logsApi = {
   },
 
   async fetchHostLogs(hostId) {
-    // TODO (Etap 5): Wyślij POST /hosts/{hostId}/logs uruchamiający potok ETL + analizę pandas.
-    throw new Error("TODO (Etap 5): Uzupełnij metodę logsApi.fetchHostLogs() w pliku js/api.js.");
+    const res = await request("/hosts/" + encodeURIComponent(hostId) + "/logs", {
+      method: "POST",
+    });
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się pobrać i przeanalizować logów."));
+    }
+    return await res.json();
   },
 
   async getAlerts(filters = {}) {
-    // TODO (Etap 5): Wyślij GET /alerts z opcjonalnymi parametrami (?severity=...&host_id=...) przez URLSearchParams.
-    // Obiekt `filters` z `app.js` przekazuje klucze `{ severity, host_id }` (pomiń puste wartości "").
-    return [];
+    const params = new URLSearchParams();
+    if (filters.severity) {
+      params.append("severity", filters.severity);
+    }
+    if (filters.host_id) {
+      params.append("host_id", String(filters.host_id));
+    }
+    const query = params.toString();
+    const res = await request("/alerts" + (query ? `?${query}` : ""));
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res, "Nie udało się pobrać listy alertów."));
+    }
+    return await res.json();
   },
 };

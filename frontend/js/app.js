@@ -94,10 +94,20 @@ function initThemeToggle() {
   const toggleBtn = document.querySelector("#themeToggle");
   if (!toggleBtn) return;
 
-  // TODO (Etap 5):
-  // 1. Odczytaj zapisany motyw z `localStorage` (np. klucz `"minisiem-theme"`) i ustaw klasę `dark` na `document.body`.
-  // 2. Po kliknięciu `#themeToggle` przełączaj `document.body.classList.toggle("dark")`,
-  //    aktualizuj etykietę przycisku i zapisuj wybór w `localStorage`.
+  const THEME_KEY = "minisiem-theme";
+  const applyTheme = (isDark) => {
+    document.body.classList.toggle("dark", isDark);
+    toggleBtn.textContent = isDark ? "Motyw: Ciemny" : "Motyw: Jasny";
+  };
+
+  const saved = localStorage.getItem(THEME_KEY);
+  applyTheme(saved === "dark");
+
+  toggleBtn.addEventListener("click", () => {
+    const isDark = !document.body.classList.contains("dark");
+    applyTheme(isDark);
+    localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+  });
 }
 
 // =====================================================================
@@ -429,18 +439,35 @@ async function handleFetchTelemetry(host, telemetryBox) {
 async function handleCollectLogs(host) {
   showDashboardStatus(`Pobieranie i analiza logów z maszyny ${host.hostname}...`, "info");
   try {
-    // TODO (Etap 5): Wywołaj `logsApi.fetchHostLogs(host.id)`, wyświetl w `#dashboardStatus`
-    // liczbę pobranych zdarzeń (`fetched_records`) i utworzonych alertów (`alerts_created`),
-    // a następnie odśwież tabelę alertów (`loadAlerts()`) oraz rejestr IP (`loadIocsAdmin()`).
     const summary = await logsApi.fetchHostLogs(host.id);
+    const archiveInfo = summary.archive_file ? ` (archiwum: ${summary.archive_file})` : "";
+    showDashboardStatus(
+      `[${host.hostname}] Pobrano zdarzeń: ${summary.fetched_records}, utworzono alertów: ${summary.alerts_created}${archiveInfo}.`,
+      "success"
+    );
+    await Promise.all([loadAlerts(), loadIocsAdmin()]);
   } catch (err) {
     showDashboardStatus(`Potok logów [${host.hostname}]: ${err.message}`, "error");
   }
 }
 
 function openRawLogModal(alertItem) {
-  // TODO (Etap 5 — OWASP A05:2025): Wypełnij `#rawLogMeta` i `#rawLogContent`
-  // używając WYŁĄCZNIE właściwości `textContent` (zakaz `innerHTML`!) i otwórz `<dialog id="rawLogDialog">`.
+  const dialog = document.querySelector("#rawLogDialog");
+  const metaEl = document.querySelector("#rawLogMeta");
+  const contentEl = document.querySelector("#rawLogContent");
+  if (!dialog || !metaEl || !contentEl) return;
+
+  const hostObj = cachedHosts.find((h) => h.id === alertItem.host_id);
+  const hostLabel = hostObj ? `${hostObj.hostname} (${hostObj.ip_address})` : `Host #${alertItem.host_id}`;
+  const tsText = alertItem.timestamp
+    ? new Date(alertItem.timestamp).toISOString().replace("T", " ").slice(0, 19) + " UTC"
+    : "--";
+
+  metaEl.textContent =
+    `Czas: ${tsText} | Maszyna: ${hostLabel} | Poziom: ${alertItem.severity} | ` +
+    `Typ: ${alertItem.alert_type} | Źródło: ${alertItem.source_ip} | Użytkownik: ${alertItem.target_user}`;
+  contentEl.textContent = alertItem.raw_log || "";
+  dialog.showModal();
 }
 
 function renderAlertsTable(alerts) {
@@ -449,9 +476,14 @@ function renderAlertsTable(alerts) {
 
   clearContainer(tbody);
 
-  // TODO (Etap 5 — Krok 1): Zaktualizuj liczniki KPI `#kpiAlertsTotal` (`alerts.length`)
-  // oraz `#kpiCriticalCount` (liczba alertów z `severity === "CRITICAL"`) PRZED sprawdzeniem
-  // `alerts.length === 0`, aby puste wyniki filtrowania poprawnie zerowały liczniki.
+  const kpiTotal = document.querySelector("#kpiAlertsTotal");
+  const kpiCritical = document.querySelector("#kpiCriticalCount");
+  if (kpiTotal) {
+    kpiTotal.textContent = String(alerts.length);
+  }
+  if (kpiCritical) {
+    kpiCritical.textContent = String(alerts.filter((a) => a.severity === "CRITICAL").length);
+  }
 
   if (alerts.length === 0) {
     tbody.appendChild(
@@ -468,10 +500,43 @@ function renderAlertsTable(alerts) {
     return;
   }
 
-  // TODO (Etap 5 — Krok 2): Dla każdego obiektu `alertItem` zbuduj przez `createEl` wiersz `<tr>` z 8 komórkami `<td>`:
-  //    czas UTC, nazwa maszyny (z `cachedHosts`), odznaka `severity`, `alert_type`,
-  //    `source_ip`, `target_user` (dane niezaufane — tylko `textContent`!), `message`
-  //    oraz przycisk "Pokaż log" otwierający `openRawLogModal(alertItem)`.
+  for (const alertItem of alerts) {
+    const hostObj = cachedHosts.find((h) => h.id === alertItem.host_id);
+    const hostName = hostObj ? hostObj.hostname : `#${alertItem.host_id}`;
+    const tsText = alertItem.timestamp
+      ? new Date(alertItem.timestamp).toISOString().replace("T", " ").slice(0, 19)
+      : "--";
+
+    const sevClass =
+      alertItem.severity === "CRITICAL"
+        ? "badge-critical"
+        : alertItem.severity === "WARNING"
+          ? "badge-warning"
+          : "badge-info";
+
+    const detailsBtn = createEl("button", {
+      className: "siem-btn",
+      text: "Pokaż log",
+      attrs: { type: "button" },
+    });
+    detailsBtn.addEventListener("click", () => openRawLogModal(alertItem));
+
+    const row = createEl("tr", {
+      children: [
+        createEl("td", { className: "siem-mono", text: tsText }),
+        createEl("td", { text: hostName }),
+        createEl("td", {
+          children: [createEl("span", { className: ["siem-badge", sevClass], text: alertItem.severity })],
+        }),
+        createEl("td", { className: "siem-mono", text: alertItem.alert_type }),
+        createEl("td", { className: "siem-mono", text: alertItem.source_ip }),
+        createEl("td", { className: "siem-mono", text: alertItem.target_user }),
+        createEl("td", { text: alertItem.message }),
+        createEl("td", { children: [detailsBtn] }),
+      ],
+    });
+    tbody.appendChild(row);
+  }
 }
 
 async function loadAlerts() {
@@ -500,11 +565,18 @@ async function refreshAllData() {
 
 function clearSensitiveDOM() {
   cachedHosts = [];
-  // TODO (Etap 5 — Higiena sesji po wylogowaniu):
-  // Wyczyść zawartość kontenerów `#hostsContainer`, `#alertsBody`, `#hostsListAdmin`, `#iocListAdmin`
-  // za pomocą `clearContainer(...)` oraz wyzeruj liczniki `#kpiHostsCount`, `#kpiAlertsTotal`, `#kpiCriticalCount`.
   clearContainer(document.querySelector("#hostsContainer"));
+  clearContainer(document.querySelector("#alertsBody"));
   clearContainer(document.querySelector("#hostsListAdmin"));
+  clearContainer(document.querySelector("#iocListAdmin"));
+
+  const kpiHosts = document.querySelector("#kpiHostsCount");
+  const kpiTotal = document.querySelector("#kpiAlertsTotal");
+  const kpiCritical = document.querySelector("#kpiCriticalCount");
+  if (kpiHosts) kpiHosts.textContent = "0";
+  if (kpiTotal) kpiTotal.textContent = "0";
+  if (kpiCritical) kpiCritical.textContent = "0";
+
   showDashboardStatus("");
   showConfigStatus("");
 }
